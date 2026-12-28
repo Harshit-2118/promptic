@@ -229,9 +229,29 @@ class Promptic:
 
     def _completion(self, messages: list[dict], **kwargs):
         new_messages = self._set_anthropic_cache(messages)
+        system_messages = self.system_messages
         previous_messages = self.state.get_messages() if self.state else []
 
-        completion_messages = self.system_messages + previous_messages + new_messages
+        # The initial system messages are also stored in conversation memory.
+        # Do not send that prefix a second time. Cache metadata can change
+        # between requests, so compare the underlying message content.
+        if system_messages and len(previous_messages) >= len(system_messages):
+
+            def without_cache(message):
+                return {
+                    key: value
+                    for key, value in message.items()
+                    if key != "cache_control"
+                }
+
+            if all(
+                isinstance(previous, dict)
+                and without_cache(previous) == without_cache(current)
+                for previous, current in zip(previous_messages, system_messages)
+            ):
+                previous_messages = previous_messages[len(system_messages) :]
+
+        completion_messages = system_messages + previous_messages + new_messages
 
         cached_count = 0
 
